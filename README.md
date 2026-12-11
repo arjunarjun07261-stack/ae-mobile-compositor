@@ -11,7 +11,7 @@ Mobile-first After Effects-style Full Compositor built with **WebGL2**, **TypeSc
 - **Multi-Track Audio Mixing & FFmpeg Muxing**: Live Web Audio API playback with timeline waveform visualization, gain, stereo pan, fade in/out, trim, 1-click 120 BPM synth beat generator, and server-side multi-track `amix` AAC + H.264 MP4 export (`src/engine/audioMixer.ts`, `src/ui/audioEngine.ts`, `src/export/ffmpegExporter.ts`).
 - **Native Android & Web Bundle Packaging**:
   - `scripts/build-web.ts` builds `dist/` and syncs assets to `mobile/android/app/src/main/assets/public/`.
-  - `mobile/capacitor.config.json` and `mobile/android/` provide the Android Gradle + Kotlin `WebViewAssetLoader` + `CompositorBridge` JNI host and `C++20` NDK compositor core (`mobile/android/app/src/main/cpp/compositor_engine.cpp`).
+  - `mobile/android/` hosts the Kotlin `WebViewAssetLoader` + `CompositorBridge` JNI bridge, `C++20` NDK core (`compositor_engine.cpp`), and **hardware-accelerated `MediaCodec` + `EGL14` + `MediaMuxer` native MP4 export** (`NativeMp4Exporter.kt`, `EglSurfaceFeeder.kt`) saving H.264 + AAC MP4 videos directly into Android `Movies/AEMobileCompositor`.
 
 ## Commands
 

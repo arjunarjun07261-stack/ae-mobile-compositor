@@ -542,9 +542,13 @@
                 <option value="60">60 fps (Smooth)</option>
               </select>
             </div>
-            <button id="exportMp4Btn" type="button" class="primary">Render &amp; Download MP4</button>
+            <div id="exportModePill" class="status-pill" style="width:fit-content;">
+              Backend: FFmpeg Pipe (Web Mode)
+            </div>
+            <button id="exportMp4Btn" type="button" class="primary">Render &amp; Save MP4</button>
+            <button id="shareMp4Btn" type="button" class="hidden">Share / Play Saved MP4</button>
             <div id="exportStatus" class="mono" style="font-size:12px;color:var(--muted);">
-              Streams WebGL2 RGBA frames (Timeline or Node Graph) directly into FFmpeg.
+              Streams WebGL2 RGBA frames (Timeline or Node Graph) to MP4 encoder.
             </div>
           </div>
         </div>

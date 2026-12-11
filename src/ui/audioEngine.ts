@@ -1,4 +1,8 @@
-import { computeAudioGainAtTime, generateSampleSynthWav } from '../engine/audioMixer.ts';
+import {
+  computeAudioGainAtTime,
+  generateSampleSynthWav,
+  interleaveStereoToPcm16Bytes,
+} from '../engine/audioMixer.ts';
 import type { CompositionState, LayerNode, MediaAsset } from '../engine/types.ts';
 
 interface LoadedAudioEntry {
@@ -188,6 +192,64 @@ export class WebAudioMixerEngine {
       });
     }
     return out;
+  }
+
+  /**
+   * Mixes all active unmuted audio tracks offline into interleaved 44.1kHz stereo PCM16
+   * for Android native MediaCodec AAC encoding.
+   */
+  public async renderMixedPcm16(comp: CompositionState): Promise<Uint8Array | null> {
+    const activeLayers = this.getExportAudioPayloads(comp);
+    if (activeLayers.length === 0) return null;
+
+    const sampleRate = 44100;
+    const totalSamples = Math.max(1, Math.ceil(comp.settings.durationSec * sampleRate));
+    const offline = new OfflineAudioContext(2, totalSamples, sampleRate);
+
+    for (const { layer } of activeLayers) {
+      const entry = this.entries.get(layer.assetId!);
+      if (!entry || !layer.audio) continue;
+
+      const src = offline.createBufferSource();
+      src.buffer = entry.buffer;
+
+      const gainNode = offline.createGain();
+      const baseGain = Math.max(0, Math.min(2, layer.audio.gainLinear));
+      const inT = Math.max(0, layer.inTime);
+      const outT = Math.max(inT + 0.05, Math.min(comp.settings.durationSec, layer.outTime));
+      const dur = outT - inT;
+      const fadeIn = Math.min(dur * 0.5, Math.max(0, layer.audio.fadeInSec));
+      const fadeOut = Math.min(dur * 0.5, Math.max(0, layer.audio.fadeOutSec));
+
+      if (fadeIn > 0.005) {
+        gainNode.gain.setValueAtTime(0, inT);
+        gainNode.gain.linearRampToValueAtTime(baseGain, inT + fadeIn);
+      } else {
+        gainNode.gain.setValueAtTime(baseGain, inT);
+      }
+
+      if (fadeOut > 0.005) {
+        gainNode.gain.setValueAtTime(baseGain, outT - fadeOut);
+        gainNode.gain.linearRampToValueAtTime(0, outT);
+      }
+
+      const panner = offline.createStereoPanner();
+      panner.pan.setValueAtTime(Math.max(-1, Math.min(1, layer.audio.pan)), inT);
+
+      src.connect(gainNode);
+      gainNode.connect(panner);
+      panner.connect(offline.destination);
+
+      const trimStart = Math.max(0, layer.mediaTrimStart ?? 0);
+      if (trimStart < entry.buffer.duration) {
+        src.start(inT, trimStart, Math.min(dur, entry.buffer.duration - trimStart));
+      }
+    }
+
+    const rendered = await offline.startRendering();
+    const left = rendered.getChannelData(0);
+    const right = rendered.numberOfChannels > 1 ? rendered.getChannelData(1) : left;
+    return interleaveStereoToPcm16Bytes(left, right);
   }
 
   public disposeAll(): void {

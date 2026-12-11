@@ -12,6 +12,7 @@ import {
   computeAudioGainAtTime,
   computeStereoPanGains,
   generateSampleSynthWav,
+  interleaveStereoToPcm16Bytes,
 } from '../src/engine/audioMixer.ts';
 import { evaluateComposition, transformPointMat3 } from '../src/engine/dag.ts';
 import {
@@ -158,6 +159,17 @@ test('audio mixer evaluates fades, stereo pan, synth WAV, and FFmpeg filter_comp
   );
   assert.ok(filter.includes('amix=inputs=2'));
   assert.ok(filter.includes('adelay=500|500'));
+
+  const pcm = interleaveStereoToPcm16Bytes(
+    new Float32Array([0.5, -1.0]),
+    new Float32Array([-0.5, 1.0])
+  );
+  assert.equal(pcm.byteLength, 8);
+  const dv = new DataView(pcm.buffer);
+  assert.ok(dv.getInt16(0, true) > 16000);
+  assert.ok(dv.getInt16(2, true) < -16000);
+  assert.equal(dv.getInt16(4, true), -32768);
+  assert.equal(dv.getInt16(6, true), 32767);
 });
 
 test('all TypeScript browser modules strip cleanly with Node stripTypeScriptTypes', async () => {

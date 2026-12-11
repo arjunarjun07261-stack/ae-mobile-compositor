@@ -152,3 +152,25 @@ export function generateSampleSynthWav(durationSec = 5.0, sampleRate = 44100): U
 
   return new Uint8Array(buf);
 }
+
+/**
+ * Interleaves left and right [-1, 1] float channels into little-endian 16-bit PCM bytes
+ * expected by Android MediaCodec AAC encoder.
+ */
+export function interleaveStereoToPcm16Bytes(
+  left: Float32Array,
+  right: Float32Array
+): Uint8Array {
+  const len = Math.min(left.length, right.length);
+  const buf = new ArrayBuffer(len * 4);
+  const view = new DataView(buf);
+
+  for (let i = 0; i < len; i++) {
+    const l = Math.max(-1, Math.min(1, left[i]));
+    const r = Math.max(-1, Math.min(1, right[i]));
+    view.setInt16(i * 4, l < 0 ? Math.round(l * 32768) : Math.round(l * 32767), true);
+    view.setInt16(i * 4 + 2, r < 0 ? Math.round(r * 32768) : Math.round(r * 32767), true);
+  }
+
+  return new Uint8Array(buf);
+}

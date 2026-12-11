@@ -645,9 +645,48 @@ document.getElementById('ngAddMaskBtn')!.addEventListener('click', () => nodeGra
 document.getElementById('ngAddFxBtn')!.addEventListener('click', () => nodeGraphView.addNode('chromaticBlur', 'Chroma FX'));
 document.getElementById('ngAddBlendBtn')!.addEventListener('click', () => nodeGraphView.addNode('blendMerge', 'Blend Mix'));
 
-// ---------- Streaming FFmpeg MP4 + Multi-Track Audio Export ----------
+// ---------- Streaming FFmpeg MP4 + Native Android MediaCodec Export ----------
+interface AndroidCompositorBridge {
+  hasNativeExport?: () => boolean;
+  startNativeExport?: (w: number, h: number, fps: number, hasAudio: boolean) => string;
+  pushNativeVideoFrame?: (b64Rgba: string, frameIndex: number) => string;
+  pushNativeAudioPcm?: (b64Pcm16: string) => string;
+  finishNativeExport?: (fileName: string) => string;
+  shareExportedVideo?: (uriOrPath: string) => void;
+}
+
+function getAndroidBridge(): AndroidCompositorBridge | null {
+  const win = window as unknown as { AndroidCompositor?: AndroidCompositorBridge };
+  return win.AndroidCompositor?.hasNativeExport?.() ? win.AndroidCompositor : null;
+}
+
+function uint8ToBase64(bytes: Uint8Array): string {
+  const chunkSize = 0x4000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const sub = bytes.subarray(i, Math.min(bytes.length, i + chunkSize));
+    binary += String.fromCharCode(...sub);
+  }
+  return btoa(binary);
+}
+
 const exportBtn = document.getElementById('exportMp4Btn') as HTMLButtonElement;
+const shareBtn = document.getElementById('shareMp4Btn') as HTMLButtonElement;
+const exportModePill = document.getElementById('exportModePill')!;
 const exportStatus = document.getElementById('exportStatus')!;
+let lastSavedAndroidUri = '';
+
+const initialBridge = getAndroidBridge();
+if (initialBridge) {
+  exportModePill.textContent = 'Backend: Android MediaCodec (Hardware H.264 + AAC)';
+}
+
+shareBtn.addEventListener('click', () => {
+  const bridge = getAndroidBridge();
+  if (bridge?.shareExportedVideo && lastSavedAndroidUri) {
+    bridge.shareExportedVideo(lastSavedAndroidUri);
+  }
+});
 
 exportBtn.addEventListener('click', async () => {
   if (isExporting) return;
@@ -656,10 +695,65 @@ exportBtn.addEventListener('click', async () => {
   isPlaying = false;
   audioEngine.stopAll();
   exportBtn.disabled = true;
+  shareBtn.classList.add('hidden');
 
   try {
     const fps = parseInt((document.getElementById('exportFpsSelect') as HTMLSelectElement).value, 10);
     const totalFrames = Math.round(comp.settings.durationSec * fps);
+    const bridge = getAndroidBridge();
+
+    if (bridge?.startNativeExport && bridge.pushNativeVideoFrame && bridge.finishNativeExport) {
+      exportStatus.textContent = 'Mixing audio tracks for Android MediaCodec...';
+      const pcmBytes = await audioEngine.renderMixedPcm16(comp);
+      const hasAudio = Boolean(pcmBytes && pcmBytes.byteLength > 0);
+
+      const startInfo = JSON.parse(
+        bridge.startNativeExport(comp.settings.width, comp.settings.height, fps, hasAudio)
+      ) as { ok: boolean; error?: string };
+      if (!startInfo.ok) throw new Error(startInfo.error || 'Native export init failed');
+
+      for (let i = 0; i < totalFrames; i++) {
+        const t = (i / totalFrames) * comp.settings.durationSec;
+        await mediaManager.seekVideosForExport(comp, t, compositor);
+        const rgba = compositor.captureFrameRGBA(comp, t);
+        const frameRes = JSON.parse(
+          bridge.pushNativeVideoFrame(uint8ToBase64(rgba), i)
+        ) as { ok: boolean; error?: string };
+        if (!frameRes.ok) throw new Error(frameRes.error || `Frame ${i} encode failed`);
+
+        exportStatus.textContent = `Hardware encoding frame ${i + 1} / ${totalFrames}...`;
+        await new Promise((r) => setTimeout(r, 0));
+      }
+
+      if (pcmBytes && bridge.pushNativeAudioPcm) {
+        exportStatus.textContent = 'Encoding AAC audio track...';
+        const chunkBytes = 176400; // 1s of 44.1kHz stereo 16-bit PCM
+        for (let off = 0; off < pcmBytes.byteLength; off += chunkBytes) {
+          const slice = pcmBytes.subarray(off, Math.min(pcmBytes.byteLength, off + chunkBytes));
+          const audRes = JSON.parse(bridge.pushNativeAudioPcm(uint8ToBase64(slice))) as {
+            ok: boolean;
+            error?: string;
+          };
+          if (!audRes.ok) throw new Error(audRes.error || 'Native AAC audio encode failed');
+        }
+      }
+
+      exportStatus.textContent = 'Finalizing MP4 via MediaMuxer...';
+      const fin = JSON.parse(bridge.finishNativeExport(`${comp.settings.name}.mp4`)) as {
+        ok: boolean;
+        uri?: string;
+        location?: string;
+        sizeBytes?: number;
+        error?: string;
+      };
+      if (!fin.ok) throw new Error(fin.error || 'Native MediaMuxer finish failed');
+
+      lastSavedAndroidUri = fin.uri ?? '';
+      if (lastSavedAndroidUri) shareBtn.classList.remove('hidden');
+      exportStatus.textContent = `Saved ${((fin.sizeBytes ?? 0) / 1024).toFixed(1)} KB MP4 to ${fin.location ?? 'Movies'}`;
+      return;
+    }
+
     const audioPayloads = audioEngine.getExportAudioPayloads(comp);
     exportStatus.textContent = `Starting FFmpeg job (${comp.settings.width}x${comp.settings.height} @ ${fps}fps, ${audioPayloads.length} audio tracks)...`;
 
