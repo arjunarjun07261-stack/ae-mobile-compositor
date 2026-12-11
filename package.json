@@ -1,0 +1,15 @@
+{
+  "name": "ae-mobile-compositor",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Milestone 1 prototype: Mobile-first After Effects-style Full Compositor powered by WebGL2, TypeScript, and FFmpeg",
+  "type": "module",
+  "scripts": {
+    "dev": "node src/server/devServer.ts",
+    "test": "node tests/engine.test.ts",
+    "build:web": "node scripts/build-web.ts"
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  }
+}

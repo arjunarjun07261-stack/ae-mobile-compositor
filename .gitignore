@@ -1,0 +1,12 @@
+node_modules/
+dist/
+mobile/android/.gradle/
+mobile/android/.cxx/
+mobile/android/build/
+mobile/android/app/build/
+mobile/android/app/.cxx/
+mobile/android/app/src/main/assets/public/
+mobile/android/local.properties
+*.apk
+*.aab
+.DS_Store

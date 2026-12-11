@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>AE Mobile Compositor — WebGL2 Studio (M2)</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --surface: #131823;
+      --panel: #18202e;
+      --border: #283347;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --accent-fg: #ffffff;
+      --ok: #22c55e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+      font-size: 13px;
+    }
+    .app-shell {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 10px;
+      display: grid;
+      gap: 10px;
+    }
+    @media (min-width: 860px) {
+      .studio-grid {
+        display: grid;
+        grid-template-columns: 1.05fr 0.95fr;
+        gap: 10px;
+        align-items: start;
+      }
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+    }
+    .stage-wrap {
+      padding: 10px;
+      background: #06080d;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      border: 2px dashed transparent;
+      transition: border-color 0.15s;
+    }
+    .stage-wrap.drag-over {
+      border-color: var(--accent);
+    }
+    canvas {
+      max-width: 100%;
+      max-height: 350px;
+      height: auto;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      display: block;
+    }
+    .transport {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      border-top: 1px solid var(--border);
+      background: var(--panel);
+    }
+    button, select, input[type="text"] {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button.primary, button.active {
+      background: var(--accent);
+      color: var(--accent-fg);
+      border-color: var(--accent);
+    }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    input[type="range"] { width: 100%; accent-color: var(--accent); }
+    .timeline-box { padding: 10px 12px; display: grid; gap: 8px; }
+    .track-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      cursor: pointer;
+    }
+    .track-row.is-selected { border-color: var(--accent); }
+    .eye-btn { padding: 3px 7px; font-family: monospace; }
+    .eye-btn.off { opacity: 0.45; }
+    .track-meta {
+      width: 132px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow: hidden;
+      white-space: nowrap;
+    }
+    .badge {
+      font-family: monospace;
+      font-size: 11px;
+      padding: 2px 5px;
+      border-radius: 4px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+    .track-bar-wrap {
+      flex: 1;
+      height: 18px;
+      background: #0d121c;
+      border-radius: 5px;
+      position: relative;
+      overflow: hidden;
+    }
+    .track-bar {
+      position: absolute;
+      top: 2px;
+      bottom: 2px;
+      border-radius: 4px;
+      opacity: 0.85;
+    }
+    .playhead-line {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: #ffffff;
+      pointer-events: none;
+    }
+    .dock-tabs {
+      display: flex;
+      gap: 6px;
+      padding: 8px 10px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      overflow-x: auto;
+    }
+    .dock-tabs button { white-space: nowrap; }
+    .dock-body { padding: 12px; }
+    .dock-pane { display: grid; gap: 12px; }
+    .hidden { display: none !important; }
+    .control-group { display: grid; gap: 5px; }
+    .control-label {
+      display: flex;
+      justify-content: space-between;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .mono { font-family: ui-monospace, monospace; color: var(--text); }
+    .pill-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    .status-pill {
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-family: monospace;
+      font-size: 11px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--ok);
+    }
+
+    /* Node Graph Canvas */
+    .ng-scroll {
+      width: 100%;
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: #090c12;
+      touch-action: pan-x pan-y;
+    }
+    .ng-stage {
+      position: relative;
+      height: 360px;
+      background-image: radial-gradient(rgba(148, 163, 184, 0.16) 1px, transparent 1px);
+      background-size: 18px 18px;
+    }
+    .ng-svg {
+      position: absolute;
+      inset: 0;
+      height: 360px;
+      pointer-events: none;
+    }
+    .ng-nodes {
+      position: absolute;
+      inset: 0;
+    }
+    .ng-node {
+      position: absolute;
+      background: var(--panel);
+      border: 1.5px solid var(--border);
+      border-radius: 10px;
+      padding: 6px 8px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      user-select: none;
+      touch-action: none;
+      cursor: grab;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+    }
+    .ng-node.selected {
+      border-color: var(--accent);
+    }
+    .ng-node-head {
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .ng-ports-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 4px;
+    }
+    .ng-ports-left {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .ng-port {
+      padding: 2px 6px;
+      font-size: 11px;
+      font-family: monospace;
+      border-radius: 6px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+    .ng-port.pending {
+      background: var(--accent);
+      color: var(--accent-fg);
+      border-color: var(--accent);
+    }
+    .ng-inspector {
+      padding: 10px;
+      border-radius: 10px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      display: grid;
+      gap: 10px;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <div class="studio-grid">
+      <!-- Viewport + Timeline -->
+      <div class="card">
+        <div class="topbar">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong>AE Mobile Studio</strong>
+            <span id="fpsBadge" class="status-pill">60 FPS · WebGL2</span>
+            <button id="pipelineModeBtn" type="button">Mode: Timeline Stack</button>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <select id="aspectSelect" aria-label="Aspect Ratio">
+              <option value="16:9">16:9 HD</option>
+              <option value="9:16">9:16 Reels</option>
+              <option value="1:1">1:1 Square</option>
+            </select>
+            <select id="proxySelect" aria-label="Preview Proxy">
+              <option value="1">Full Res</option>
+              <option value="0.75" selected>3/4 Res</option>
+              <option value="0.5">1/2 Proxy</option>
+              <option value="0.25">1/4 Proxy</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="stageDropZone" class="stage-wrap" title="Drop video or image files here to import">
+          <canvas id="glCanvas" width="720" height="405"></canvas>
+        </div>
+
+        <div class="transport">
+          <div style="display:flex;gap:6px;">
+            <button id="playToggleBtn" type="button" class="primary">❚❚ Pause</button>
+            <button id="resetBtn" type="button">↺ 0s</button>
+          </div>
+          <div class="mono">
+            <span id="timecodeReadout">00:01.25</span> / 00:05.00
+          </div>
+        </div>
+
+        <div class="timeline-box">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="color:var(--muted);">Multi-Track Timeline</span>
+            <span id="activeLayerLabel" class="badge">SHP · Neon Prism</span>
+          </div>
+          <input id="timeScrubber" type="range" min="0" max="5" step="0.01" value="1.25" />
+          <div id="timelineTracks" style="display:grid;gap:6px;"></div>
+        </div>
+      </div>
+
+      <!-- Thumb-Docked Inspector -->
+      <div class="card">
+        <div class="dock-tabs">
+          <button type="button" data-dock="media">+ Media</button>
+          <button type="button" data-dock="audio">Audio Mix</button>
+          <button type="button" data-dock="nodes">Node Graph</button>
+          <button type="button" data-dock="transform" class="active">Transform</button>
+          <button type="button" data-dock="masks">Masks &amp; Blend</button>
+          <button type="button" data-dock="shaders">GLSL Shaders</button>
+          <button type="button" data-dock="expr">Expressions</button>
+          <button type="button" data-dock="export">Export MP4</button>
+        </div>
+
+        <div class="dock-body">
+          <!-- Media Import -->
+          <div id="pane-media" class="dock-pane hidden">
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+              <input id="mediaFileInput" type="file" accept="image/*,video/*,audio/*" multiple class="hidden" />
+              <button id="importMediaBtn" type="button" class="primary">+ Import Video / Image / Audio</button>
+              <button id="addSampleMediaBtn" type="button">+ Sample HUD Plate</button>
+            </div>
+            <div id="mediaStatus" class="mono" style="font-size:12px;color:var(--muted);">
+              Tip: Drag &amp; drop MP4, WebM, PNG, JPG, MP3, or WAV directly onto the viewport.
+            </div>
+            <div class="control-group">
+              <div class="control-label"><span>Project Media Bin</span></div>
+              <div id="mediaBinList" style="display:grid;gap:6px;"></div>
+            </div>
+          </div>
+
+          <!-- Audio Track Mixing -->
+          <div id="pane-audio" class="dock-pane hidden">
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+              <input id="audioFileInput" type="file" accept="audio/*" multiple class="hidden" />
+              <button id="importAudioBtn" type="button" class="primary">+ Import Audio (MP3/WAV)</button>
+              <button id="addSynthBeatBtn" type="button">+ Sample Synth Beat (120 BPM)</button>
+            </div>
+            <div id="audioEmptyNote" style="font-size:12px;color:var(--muted);">
+              No audio tracks yet. Add a sample synth beat or import MP3/WAV to mix into live playback and FFmpeg MP4 export.
+            </div>
+            <div id="audioControlsWrap" class="dock-pane hidden">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong id="audioActiveName">Audio Track</strong>
+                <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+                  <input id="audioMuteCheck" type="checkbox" />
+                  <span>Mute</span>
+                </label>
+              </div>
+              <div class="control-group">
+                <div class="control-label"><span>Gain / Volume</span><span id="audioGainReadout" class="mono">90%</span></div>
+                <input id="audioGainSlider" type="range" min="0" max="150" value="90" />
+              </div>
+              <div class="control-group">
+                <div class="control-label"><span>Stereo Pan (L ↔ R)</span><span id="audioPanReadout" class="mono">0.00</span></div>
+                <input id="audioPanSlider" type="range" min="-1" max="1" step="0.05" value="0" />
+              </div>
+              <div class="control-group">
+                <div class="control-label"><span>Fade In</span><span id="audioFadeInReadout" class="mono">0.25s</span></div>
+                <input id="audioFadeInSlider" type="range" min="0" max="2" step="0.05" value="0.25" />
+              </div>
+              <div class="control-group">
+                <div class="control-label"><span>Fade Out</span><span id="audioFadeOutReadout" class="mono">0.40s</span></div>
+                <input id="audioFadeOutSlider" type="range" min="0" max="2" step="0.05" value="0.4" />
+              </div>
+              <div class="control-group">
+                <div class="control-label"><span>Trim Start Offset</span><span id="audioTrimReadout" class="mono">0.00s</span></div>
+                <input id="audioTrimSlider" type="range" min="0" max="3" step="0.05" value="0" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Node Graph Editor -->
+          <div id="pane-nodes" class="dock-pane hidden">
+            <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
+              <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+                <input id="graphEnabledCheck" type="checkbox" />
+                <strong>Use Node Graph Output</strong>
+              </label>
+              <div class="pill-row">
+                <button id="ngAddGradeBtn" type="button">+ Grade</button>
+                <button id="ngAddMaskBtn" type="button">+ Mask</button>
+                <button id="ngAddFxBtn" type="button">+ Chroma</button>
+                <button id="ngAddBlendBtn" type="button">+ Blend</button>
+              </div>
+            </div>
+
+            <div id="ngStatus" style="font-size:12px;color:var(--muted);">
+              Tap Out ● then In ● to connect nodes. Tap In ● alone to disconnect. Drag cards to arrange.
+            </div>
+
+            <div class="ng-scroll">
+              <div id="ngStage" class="ng-stage">
+                <svg id="ngEdgesSvg" class="ng-svg"></svg>
+                <div id="ngNodesLayer" class="ng-nodes"></div>
+              </div>
+            </div>
+
+            <div id="ngInspector" class="ng-inspector"></div>
+          </div>
+
+          <!-- Transform -->
+          <div id="pane-transform" class="dock-pane">
+            <div class="control-group">
+              <div class="control-label"><span>Scale</span><span id="scaleReadout" class="mono">100%</span></div>
+              <input id="scaleSlider" type="range" min="20" max="200" value="100" />
+            </div>
+            <div class="control-group">
+              <div class="control-label"><span>Base Rotation</span><span id="rotReadout" class="mono">-18°</span></div>
+              <input id="rotSlider" type="range" min="-180" max="180" value="-18" />
+            </div>
+            <div class="control-group">
+              <div class="control-label"><span>Opacity</span><span id="opacityReadout" class="mono">96%</span></div>
+              <input id="opacitySlider" type="range" min="10" max="100" value="96" />
+            </div>
+            <div class="control-group">
+              <div class="control-label"><span>Keyframe Easing</span></div>
+              <div class="pill-row">
+                <button type="button" data-easing="linear">Linear</button>
+                <button type="button" data-easing="easeInOut" class="active">EaseInOut</button>
+                <button type="button" data-easing="spring">Spring</button>
+                <button type="button" data-easing="hold">Hold</button>
+              </div>
+            </div>
+            <div id="mediaFitWrap" class="control-group hidden">
+              <div class="control-label"><span>Media Frame Fit</span></div>
+              <div class="pill-row">
+                <button type="button" data-fit="contain" class="active">Contain</button>
+                <button type="button" data-fit="cover">Cover</button>
+                <button type="button" data-fit="stretch">Stretch</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Masks & Blend -->
+          <div id="pane-masks" class="dock-pane hidden">
+            <div class="control-group">
+              <div class="control-label"><span>GLSL Blend Mode</span></div>
+              <div class="pill-row">
+                <button type="button" data-blend="normal">Normal</button>
+                <button type="button" data-blend="screen" class="active">Screen</button>
+                <button type="button" data-blend="add">Add</button>
+                <button type="button" data-blend="multiply">Multiply</button>
+                <button type="button" data-blend="overlay">Overlay</button>
+                <button type="button" data-blend="difference">Difference</button>
+              </div>
+            </div>
+            <div class="control-group">
+              <div class="control-label"><span>Analytical SDF Mask</span></div>
+              <div class="pill-row">
+                <button type="button" data-mask="none">None</button>
+                <button type="button" data-mask="circle" class="active">Circle</button>
+                <button type="button" data-mask="roundedRect">RoundRect</button>
+                <button type="button" data-mask="diamond">Diamond</button>
+                <button type="button" data-mask="star">Star</button>
+              </div>
+            </div>
+            <div class="control-group">
+              <div class="control-label"><span>Mask Feather</span><span id="featherReadout" class="mono">14px</span></div>
+              <input id="featherSlider" type="range" min="0" max="48" value="14" />
+            </div>
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+              <input id="maskInvertCheck" type="checkbox" />
+              <span>Invert Mask</span>
+            </label>
+          </div>
+
+          <!-- Shaders -->
+          <div id="pane-shaders" class="dock-pane hidden">
+            <div class="control-group">
+              <div class="control-label"><span>Chromatic Aberration</span><span id="chromaReadout" class="mono">4px</span></div>
+              <input id="chromaSlider" type="range" min="0" max="20" step="0.5" value="4" />
+            </div>
+            <div class="control-group">
+              <div class="control-label"><span>Bloom Glow</span><span id="glowReadout" class="mono">45%</span></div>
+              <input id="glowSlider" type="range" min="0" max="1" step="0.05" value="0.45" />
+            </div>
+            <div class="control-group">
+              <div class="control-label"><span>Vignette</span><span id="vignetteReadout" class="mono">35%</span></div>
+              <input id="vignetteSlider" type="range" min="0" max="1" step="0.05" value="0.35" />
+            </div>
+            <div class="control-group">
+              <div class="control-label"><span>Film Grain</span><span id="grainReadout" class="mono">8%</span></div>
+              <input id="grainSlider" type="range" min="0" max="0.3" step="0.01" value="0.08" />
+            </div>
+          </div>
+
+          <!-- Expressions -->
+          <div id="pane-expr" class="dock-pane hidden">
+            <div class="control-group">
+              <div class="control-label">
+                <span>Deterministic Expression VM (Parented to Prism)</span>
+                <span id="exprDeltaReadout" class="mono">Δx:0 Δy:0</span>
+              </div>
+              <div class="pill-row">
+                <button type="button" data-expr="wiggle" class="active">wiggle()</button>
+                <button type="button" data-expr="wave">sinWave()</button>
+                <button type="button" data-expr="pulse">beatPulse()</button>
+                <button type="button" data-expr="off">Off</button>
+              </div>
+            </div>
+            <div class="control-group">
+              <div class="control-label"><span>Frequency</span><span id="exprFreqReadout" class="mono">3.5Hz</span></div>
+              <input id="exprFreqSlider" type="range" min="0.5" max="10" step="0.5" value="3.5" />
+            </div>
+            <div class="control-group">
+              <div class="control-label"><span>Amplitude</span><span id="exprAmpReadout" class="mono">14px</span></div>
+              <input id="exprAmpSlider" type="range" min="0" max="45" value="14" />
+            </div>
+            <div class="control-group">
+              <div class="control-label"><span>Kinetic Text</span></div>
+              <input id="titleTextInput" type="text" value="KINETIC FX" />
+            </div>
+          </div>
+
+          <!-- Export -->
+          <div id="pane-export" class="dock-pane hidden">
+            <div class="control-group">
+              <div class="control-label"><span>Export Frame Rate (H.264 MP4 via local FFmpeg)</span></div>
+              <select id="exportFpsSelect">
+                <option value="24">24 fps (Cinema)</option>
+                <option value="30" selected>30 fps (Standard)</option>
+                <option value="60">60 fps (Smooth)</option>
+              </select>
+            </div>
+            <button id="exportMp4Btn" type="button" class="primary">Render &amp; Download MP4</button>
+            <div id="exportStatus" class="mono" style="font-size:12px;color:var(--muted);">
+              Streams WebGL2 RGBA frames (Timeline or Node Graph) directly into FFmpeg.
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/ui/studioApp.ts"></script>
+</body>
+</html>

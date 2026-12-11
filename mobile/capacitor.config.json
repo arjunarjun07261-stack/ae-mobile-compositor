@@ -1,0 +1,13 @@
+{
+  "appId": "com.aemobile.compositor",
+  "appName": "AE Mobile Compositor",
+  "webDir": "../dist",
+  "android": {
+    "path": "android",
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": true
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}
